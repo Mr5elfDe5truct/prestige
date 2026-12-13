@@ -50,6 +50,7 @@ export type GenMode =
   | "redraw8"
   | "moss"
   | "ming"
+  | "flux3"
   | "person"
   | "foley"
   | "swap"
@@ -136,6 +137,8 @@ export type UpscaleSize = 1080 | 2160;
 
 // The nodes in the stack's exported API workflows (workflows\*.api.json) that the settings go into.
 export const QWEN_STEPS = { draft: 12, standard: 20, high: 30, max: 40 };
+/** FLUX 3 Klein's time for a 1024×1024 picture on an RTX 3060, measured in ComfyUI 0.48 (set after testing). */
+export const FLUX3_SECS = 15;
 export const ZIMAGE: Mode = {
   file: "z-image-turbo.api.json",
   label: "Z-Image-Turbo",
@@ -255,6 +258,20 @@ export const MODES: Record<GenMode, Mode> = {
     steps: { draft: 8, standard: 12 },
     secs: 20,
     note: "design, posters and lettering",
+  },
+  // FLUX 3 Image Klein (Black Forest Labs, FLUX Kommunity License: free under US$5M a year in revenue; Comfy-Org's
+  // int8, ComfyUI 0.48+): small and quick, the whole model and its 4.9 GB Qwen3-VL encoder fit one 12 GB card. 15 steps
+  // of er_sde at guidance 1, as ComfyUI's template.
+  flux3: {
+    file: "flux3-klein.api.json",
+    label: "FLUX 3 Klein",
+    family: "image",
+    promptNode: "4",
+    seed: ["6", "seed"],
+    latent: "5",
+    steps: { draft: 8, standard: 15 },
+    secs: FLUX3_SECS,
+    note: "photos, quick",
   },
   moss: {
     file: "moss-image-turbo.api.json",

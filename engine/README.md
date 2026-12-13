@@ -223,6 +223,7 @@ It installs into `%USERPROFILE%\RG Studios\Workstation` (change it with `-Root`)
 | `upscale` | SeedVR2 7B and 3B (int8) and its VAE for Prestige's Upscale (ComfyUI) | 12.3 GB |
 | `upscale-kandinsky` | Kandinsky ImageSR 2.0 (int8) and its node for sharper picture upscales; picked in Prestige's image settings. Prestige installs it; not in install.ps1 | 4.2 GB |
 | `ming` | Ming-Image 0.2 Design (int8) for Prestige's third picture model: posters, layouts, lettering (ComfyUI 0.48+) | 25.9 GB |
+| `flux3` | FLUX 3 Image Klein (int8) for a quick picture model that fits one 12 GB card (ComfyUI 0.48+). Gated: Prestige installs it with your Hugging Face token; not in install.ps1 | 11 GB |
 
 With any pack it also gets Qwen3-Embedding 0.6B (0.6 GB), which Prestige's Knowledge uses to read your files.
 

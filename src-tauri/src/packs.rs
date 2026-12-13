@@ -200,6 +200,14 @@ pub fn catalog(ollama_gb: f64) -> Vec<Pack> {
             comfy_same("Comfy-Org/SeedVR2", "diffusion_models/seedvr2_3b_int8_convrot.safetensors"),
             comfy_same("Comfy-Org/SeedVR2", "vae/seedvr2_ema_vae_fp16.safetensors"),
         ], vram: 10.0, ram: 0.0, card: "comfyui" },
+        // FLUX 3 Image Klein (Black Forest Labs; FLUX Kommunity License: free for non-commercial use, and commercially
+        // under US$5M a year in revenue; outputs aren't restricted). Gated like Foley's LoRA: accept the licence on its
+        // Hugging Face page once, then Packs downloads it with the token. Comfy-Org's int8, ComfyUI 0.48+.
+        Pack { id: "flux3", title: "FLUX 3 Klein", text: "FLUX 3 Image Klein (ComfyUI 0.48+, int8, 15 steps): a quick picture model that fits one 12 GB card (gated: accept its licence on Hugging Face, free under US$5M revenue)".into(), gb: 11.0, items: [
+            ("diffusion_models/flux3-image-klein-int8-convrot.safetensors", "diffusion_models"),
+            ("text_encoders/qwen3vl_4b_int8_convrot.safetensors", "text_encoders"),
+            ("vae/flux2-vae.safetensors", "vae"),
+        ].iter().map(|(p, d)| comfy_sub("black-forest-labs/flux-3-image-klein-comfy", p, d, "flux3-klein")).collect(), vram: 10.0, ram: 0.0, card: "comfyui" },
         // Kandinsky ImageSR 2.0 (Kandinsky Lab, MIT) for Upscale on pictures, through its own ComfyUI node (Diffusers):
         // the int8 ConvRot transformer and the BF16 bundle's config and VAE at the revision its README pins. Its node
         // needs transformers 5.20+ and diffusers 0.41+ (it brings them); every other node Prestige uses loaded with them.

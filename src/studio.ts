@@ -42,7 +42,7 @@ export const COMFY = "http://127.0.0.1:8188";
 let imageMode: ImageMode = (() => {
   try {
     const v = localStorage.getItem("studio.imageModel");
-    return v === "fast" || v === "moss" || v === "ming" ? v : "image";
+    return v === "fast" || v === "moss" || v === "ming" || v === "flux3" ? v : "image";
   } catch {
     return "image";
   }
@@ -359,13 +359,15 @@ export const animatePick = (): GenMode => (animateMode === "long" ? (workflows.l
 /** The reference-image workflow for the Image mode's model pick (Qwen-Image-2.1 or its turbo). */
 export const refImageMode = (): GenMode => (imageMode === "fast" ? (workflows.reffast ? "reffast" : "ref") : workflows.ref ? "ref" : "reffast");
 
-/** Image mode's model: Qwen-Image-2.1, its turbo, MOSS-Image or Ming-Image (text to image only, so a reference or an
+/** Image mode's model: Qwen-Image-2.1, its turbo, MOSS-Image, Ming-Image or FLUX 3 Klein (text to image only, so a reference or an
  *  edit uses Qwen-Image whatever is picked). */
-type ImageMode = "image" | "fast" | "moss" | "ming";
-const IMAGE_MODES: ImageMode[] = ["image", "fast", "moss", "ming"];
+type ImageMode = "image" | "fast" | "moss" | "ming" | "flux3";
+const IMAGE_MODES: ImageMode[] = ["image", "fast", "moss", "ming", "flux3"];
 const isImageMode = (gm: GenMode): gm is ImageMode => (IMAGE_MODES as GenMode[]).includes(gm);
 /** Ming-Image's model file, in the Ming-Image pack's ming-image folder (packs.rs). */
 const MING_UNET = "ming-image\\ming_image_0.2_design_int8_convrot.safetensors";
+/** FLUX 3 Klein's model file, in the FLUX 3 Klein pack's flux3-klein folder (packs.rs). */
+const FLUX3_UNET = "flux3-klein\\flux3-image-klein-int8-convrot.safetensors";
 
 /** A video from a reference: Qwen-Image makes the first frame first, unless the reference itself is the first frame. */
 export const chained = (gm: GenMode) => gm === "refvideo" && refPrefs().frame === "scene";
@@ -1792,6 +1794,7 @@ async function submit(j: QJob) {
     if (graph["34"]?.class_type === "WorkstationRGBAVAELoader") await checkAlpha(graph);
     if (gm === "moss" && !(await comfyKnows("CLIPLoader", "type", "moss_image"))) throw new Error("MOSS-Image needs ComfyUI 0.42 or newer: update ComfyUI in Comfy Desktop");
     if (gm === "upkandinsky" && !(await hasNode("KandinskyImageSRUpscale"))) throw new Error("ComfyUI doesn't have Kandinsky ImageSR: add the Upscale · Kandinsky pack, then restart the services");
+    if (gm === "flux3" && !(await comfyKnows("UNETLoader", "unet_name", FLUX3_UNET))) throw new Error("FLUX 3 Klein isn't installed: add the FLUX 3 Klein pack in Packs (it needs ComfyUI 0.48 or newer)");
     if (gm === "ming" && !(await comfyKnows("UNETLoader", "unet_name", MING_UNET))) throw new Error("Ming-Image isn't installed: add the Ming-Image pack in Packs (it needs ComfyUI 0.48 or newer)");
     // Remove background with BiRefNet v2 (cleaner edges, ComfyUI 0.48+) when the Select pack has it; else BiRefNet.
     if (graph["6"]?.class_type === "LoadBackgroundRemovalModel" && (await comfyKnows("LoadBackgroundRemovalModel", "bg_removal_name", BIREFNET_V2))) {
