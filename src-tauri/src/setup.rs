@@ -252,10 +252,11 @@ fn step_llama(r: &Run) -> Result<(), String> {
         r.emit("llama", "done", "already here");
         return Ok(());
     }
-    let (tag, urls) = packs::llama_latest()?;
-    for url in &urls {
-        let zip = std::env::temp_dir().join(url.rsplit('/').next().unwrap_or("llama.zip"));
-        r.download("llama", url, &zip)?;
+    let (tag, files) = packs::llama_latest()?;
+    for file in &files {
+        let zip = std::env::temp_dir().join(file.url.rsplit('/').next().unwrap_or("llama.zip"));
+        r.download("llama", &file.url, &zip)?;
+        packs::check_llama_zip(&zip, file)?;
         packs::unzip(&zip, &dir)?;
         let _ = fs::remove_file(&zip);
     }
@@ -319,7 +320,7 @@ fn step_comfy(r: &Run, own: bool) -> Result<(), String> {
             }
             let env = root.join("envs").join("comfyui");
             if !env.join("Scripts").join("python.exe").exists() {
-                let index = if packs::cuda_tag() == "13.4" { "cu130" } else { "cu128" };
+                let index = if packs::cuda_tag() == "13" { "cu130" } else { "cu128" };
                 r.emit("comfyui", "running", &format!("installing PyTorch for CUDA ({index}), about 3 GB"));
                 r.cmd(root, "uv", &["venv", r"envs\comfyui", "--python", "3.12", "-q"])?;
                 r.cmd(root, "uv", &["pip", "install", "-p", r"envs\comfyui", "torch", "torchvision", "torchaudio", "--index-url", &format!("https://download.pytorch.org/whl/{index}"), "-q"])?;

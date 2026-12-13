@@ -966,17 +966,40 @@ fn parse_llama_version(text: &str) -> Option<String> {
     (!n.is_empty()).then(|| format!("b{n}"))
 }
 
-/// The driver's CUDA version picks llama.cpp's build: 13.x drivers get the CUDA 13 build, older ones CUDA 12.
+/// The driver's CUDA major version picks llama.cpp's build: 13.x drivers get a CUDA 13 build, older ones CUDA 12.
 pub(crate) fn cuda_tag() -> &'static str {
     let out = hidden(&mut Command::new("nvidia-smi")).stdin(Stdio::null()).output().ok();
     let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     let major = text.split("CUDA Version:").nth(1).or_else(|| text.split("CUDA UMD Version:").nth(1)).and_then(|s| s.trim().split('.').next()?.parse::<u32>().ok()).unwrap_or(12);
-    if major >= 13 { "13.4" } else { "12.4" }
+    if major >= 13 { "13" } else { "12" }
 }
 
-/// The newest llama.cpp release with a Windows build for this driver: (tag, [asset urls]).
-pub(crate) fn llama_latest() -> Result<(String, Vec<String>), String> {
-    let tag = cuda_tag();
+/// A llama.cpp download to fetch: its address and the SHA-256 GitHub lists for it, when it lists one.
+pub(crate) struct LlamaFile {
+    pub url: String,
+    pub sha256: Option<String>,
+}
+
+/// From one release's assets (name, url, GitHub digest), the Windows build for CUDA `major` and its runtime. llama.cpp
+/// moves the minor version (its 13.4 builds stopped when 13.5 came), so any `major.x` counts and the highest wins.
+fn llama_assets(assets: &[(String, String, Option<String>)], major: &str) -> Option<Vec<LlamaFile>> {
+    let cuda = |n: &str| -> Option<(u32, String)> {
+        let v = n.strip_suffix("-x64.zip")?.rsplit_once("-bin-win-cuda-")?.1;
+        let minor = v.strip_prefix(major)?.strip_prefix('.')?.parse::<u32>().ok()?;
+        Some((minor, v.to_string()))
+    };
+    let (_, ver) = assets.iter().filter(|(n, _, _)| n.starts_with("llama-b")).filter_map(|(n, _, _)| cuda(n)).max()?;
+    let files: Vec<LlamaFile> = assets
+        .iter()
+        .filter(|(n, _, _)| (n.starts_with("llama-b") || n.starts_with("cudart-llama")) && n.ends_with(&format!("-bin-win-cuda-{ver}-x64.zip")))
+        .map(|(_, u, d)| LlamaFile { url: u.clone(), sha256: d.as_deref().and_then(|d| d.strip_prefix("sha256:")).map(str::to_lowercase) })
+        .collect();
+    Some(files)
+}
+
+/// The newest llama.cpp release with a Windows build for this driver: (tag, files).
+pub(crate) fn llama_latest() -> Result<(String, Vec<LlamaFile>), String> {
+    let major = cuda_tag();
     let text = ureq::get("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30")
         .set("User-Agent", "Prestige")
         .call()
@@ -985,16 +1008,24 @@ pub(crate) fn llama_latest() -> Result<(String, Vec<String>), String> {
         .map_err(|e| e.to_string())?;
     let rels: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     for r in rels.as_array().into_iter().flatten() {
-        let assets: Vec<(String, String)> = r["assets"].as_array().into_iter().flatten()
-            .filter_map(|a| Some((a["name"].as_str()?.to_string(), a["browser_download_url"].as_str()?.to_string())))
+        let assets: Vec<(String, String, Option<String>)> = r["assets"].as_array().into_iter().flatten()
+            .filter_map(|a| Some((a["name"].as_str()?.to_string(), a["browser_download_url"].as_str()?.to_string(), a["digest"].as_str().map(String::from))))
             .collect();
-        let want = |n: &str| (n.starts_with("llama-b") || n.starts_with("cudart-llama")) && n.ends_with(&format!("-bin-win-cuda-{tag}-x64.zip"));
-        let main = assets.iter().any(|(n, _)| n.starts_with("llama-b") && want(n));
-        if main {
-            return Ok((r["tag_name"].as_str().unwrap_or("").to_string(), assets.into_iter().filter(|(n, _)| want(n)).map(|(_, u)| u).collect()));
+        if let Some(files) = llama_assets(&assets, major) {
+            return Ok((r["tag_name"].as_str().unwrap_or("").to_string(), files));
         }
     }
-    Err(format!("no llama.cpp release has a Windows CUDA {tag} build"))
+    Err(format!("no llama.cpp release has a Windows CUDA {major} build"))
+}
+
+/// Checks a downloaded llama.cpp zip against GitHub's SHA-256; a mismatch is deleted.
+pub(crate) fn check_llama_zip(zip: &Path, file: &LlamaFile) -> Result<(), String> {
+    let Some(want) = &file.sha256 else { return Ok(()) };
+    if &sha256_hex(zip)? != want {
+        let _ = fs::remove_file(zip);
+        return Err(format!("{} didn't match its checksum, so it wasn't used; try again", zip.file_name().unwrap_or_default().to_string_lossy()));
+    }
+    Ok(())
 }
 
 fn comfy_info(root: &Path) -> Value {
@@ -1047,13 +1078,14 @@ pub async fn engines(root: Option<String>, check: Option<bool>) -> Result<Value,
 
 /// Puts the newest llama.cpp build in bin\llama.cpp, keeping the one before in bin\llama.cpp.old for Roll back.
 fn update_llama(app: &AppHandle, root: &Path, cancel: &AtomicBool) -> Result<String, String> {
-    let (tag, urls) = llama_latest()?;
+    let (tag, files) = llama_latest()?;
     let new = root.join("bin").join("llama.cpp.new");
     let _ = fs::remove_dir_all(&new);
-    for (i, url) in urls.iter().enumerate() {
-        let name = url.rsplit('/').next().unwrap_or("llama.zip");
+    for (i, file) in files.iter().enumerate() {
+        let name = file.url.rsplit('/').next().unwrap_or("llama.zip");
         let zip = std::env::temp_dir().join(name);
-        fetch_resume(url, &zip, cancel, |d, t| emit(app, "engine-llama", "running", i + 1, urls.len(), name, d, t, None))?;
+        fetch_resume(&file.url, &zip, cancel, |d, t| emit(app, "engine-llama", "running", i + 1, files.len(), name, d, t, None))?;
+        check_llama_zip(&zip, file)?;
         unzip(&zip, &new)?;
         let _ = fs::remove_file(&zip);
     }
@@ -1247,5 +1279,27 @@ mod tests {
         assert_eq!(parse_llama_version("ggml_cuda_init: found 2 CUDA devices\nversion: 6543 (1a2b3c4)\nbuilt with MSVC"), Some("b6543".into()));
         assert_eq!(parse_llama_version("version: 0.5.0-dev (build 11270, commit 748d4225b)"), Some("b11270".into()));
         assert_eq!(parse_llama_version("nothing"), None);
+    }
+
+    #[test]
+    fn llama_builds_follow_the_cuda_minor_version() {
+        let a = |n: &str, d: Option<&str>| (n.to_string(), format!("https://x/{n}"), d.map(String::from));
+        // As llama.cpp's releases are now: CUDA 12.4 and 13.5, no 13.4.
+        let rel = vec![
+            a("llama-b12977-bin-win-cuda-12.4-x64.zip", Some("sha256:AA")),
+            a("cudart-llama-bin-win-cuda-12.4-x64.zip", None),
+            a("llama-b12977-bin-win-cuda-13.5-x64.zip", Some("sha256:BB")),
+            a("cudart-llama-bin-win-cuda-13.5-x64.zip", Some("sha256:CC")),
+            a("llama-b12977-bin-win-vulkan-x64.zip", None),
+            a("llama-b12977-bin-win-cuda-13.5-x64.zip.sig", None),
+        ];
+        let got = llama_assets(&rel, "13").unwrap();
+        assert_eq!(got.iter().map(|f| f.url.rsplit('/').next().unwrap()).collect::<Vec<_>>(), ["llama-b12977-bin-win-cuda-13.5-x64.zip", "cudart-llama-bin-win-cuda-13.5-x64.zip"]);
+        assert_eq!(got[0].sha256.as_deref(), Some("bb"));
+        assert_eq!(llama_assets(&rel, "12").unwrap()[1].sha256, None);
+        // Two 13.x builds in one release: the newer one, with its own runtime.
+        let both = vec![a("llama-b1-bin-win-cuda-13.4-x64.zip", None), a("cudart-llama-bin-win-cuda-13.4-x64.zip", None), a("llama-b1-bin-win-cuda-13.10-x64.zip", None), a("cudart-llama-bin-win-cuda-13.10-x64.zip", None)];
+        assert!(llama_assets(&both, "13").unwrap().iter().all(|f| f.url.contains("13.10")));
+        assert!(llama_assets(&[a("llama-b1-bin-win-cuda-12.4-x64.zip", None)], "13").is_none());
     }
 }
