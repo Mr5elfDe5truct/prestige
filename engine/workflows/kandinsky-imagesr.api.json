@@ -1,0 +1,7 @@
+{
+  "1": {"class_type": "LoadImage", "inputs": {"image": "picture.png"}},
+  "2": {"class_type": "LoadKandinskyImageSR", "inputs": {"model": "models\\comfy\\kandinsky-imagesr\\bundle", "transformer_weights": "models\\comfy\\kandinsky-imagesr\\Kandinsky-ImageSR-2.0-INT8-ConvRot.safetensors", "compile_vae_decoder": false, "attention": "native"}},
+  "4": {"class_type": "KandinskyImageSRUpscale", "inputs": {"imagesr_model": ["2", 0], "image": ["1", 0], "scale": "x2", "creativity": 4}},
+  "3": {"class_type": "ResizeImageMaskNode", "inputs": {"input": ["4", 0], "resize_type": "scale shorter dimension", "resize_type.shorter_size": 2160, "scale_method": "lanczos"}},
+  "12": {"class_type": "SaveImage", "inputs": {"images": ["3", 0], "filename_prefix": "upscaled"}}
+}

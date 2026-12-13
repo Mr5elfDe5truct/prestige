@@ -1,0 +1,13 @@
+{
+  "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "ming-image\\ming_image_0.2_design_int8_convrot.safetensors", "weight_dtype": "default"}},
+  "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "ming-image\\ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors", "type": "qwen_image", "device": "default"}},
+  "3": {"class_type": "VAELoader", "inputs": {"vae_name": "ming-image\\ming_image_vae_bf16.safetensors"}},
+  "11": {"class_type": "ModelAttentionBackend", "inputs": {"model": ["1", 0], "attention": "comfy kitchen attention"}},
+  "12": {"class_type": "ModelSamplingFlux", "inputs": {"model": ["11", 0], "max_shift": 1.15, "base_shift": 0.5, "width": 1024, "height": 1024}},
+  "4": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": "a minimalist app launch banner, the word \"Prestige\" in bold gold letters on deep navy, subtle geometric lines, tagline \"Create anything\""}},
+  "10": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["4", 0]}},
+  "5": {"class_type": "EmptyLatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}},
+  "6": {"class_type": "KSampler", "inputs": {"model": ["12", 0], "positive": ["4", 0], "negative": ["10", 0], "latent_image": ["5", 0], "seed": 11, "steps": 12, "cfg": 1, "sampler_name": "euler", "scheduler": "simple", "denoise": 1}},
+  "7": {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": ["3", 0]}},
+  "8": {"class_type": "SaveImage", "inputs": {"images": ["7", 0], "filename_prefix": "ming-image"}}
+}

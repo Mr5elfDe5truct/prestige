@@ -69,6 +69,12 @@ fn moss(repo: &str, path: &str, folder: &str, name: Option<&str>) -> Item {
     let name = name.unwrap_or_else(|| path.rsplit('/').next().unwrap());
     Item::File { url: hf(repo, path), dest: format!(r"models\comfy\{folder}\moss\{name}"), alts: vec![] }
 }
+/// A ComfyUI model in a folder of its own: models\comfy\<folder>\<sub>\<file name of path>. The sub folder can be a
+/// junction to another drive, as for MOSS-Image.
+fn comfy_sub(repo: &str, path: &str, folder: &str, sub: &str) -> Item {
+    let name = path.rsplit('/').next().unwrap();
+    Item::File { url: hf(repo, path), dest: format!(r"models\comfy\{folder}\{sub}\{name}"), alts: vec![] }
+}
 fn comfy_same(repo: &str, path: &str) -> Item {
     let (folder, _) = path.split_once('/').unwrap();
     comfy(repo, path, folder)
@@ -182,15 +188,43 @@ pub fn catalog(ollama_gb: f64) -> Vec<Pack> {
             comfy(wan21, "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "text_encoders"),
             comfy(wan21, "split_files/vae/wan_2.1_vae.safetensors", "vae"),
         ], vram: 11.0, ram: 22.0, card: "comfyui" },
-        Pack { id: "select", title: "Select", text: "SAM 3.1 + BiRefNet (ComfyUI): click or name to select, cut-outs, background removal".into(), gb: 2.2, items: vec![
+        // BiRefNet v2 (MIT, ComfyUI 0.48+) removes backgrounds with cleaner edges; Prestige uses it when it's there, and
+        // BiRefNet otherwise (an older ComfyUI, or the pack from before).
+        Pack { id: "select", title: "Select", text: "SAM 3.1 + BiRefNet v2 (ComfyUI): click or name to select, cut-outs, background removal".into(), gb: 2.8, items: vec![
             comfy_same("Comfy-Org/sam3.1", "checkpoints/sam3.1_multiplex_fp16.safetensors"),
             comfy_same("Comfy-Org/BiRefNet", "background_removal/birefnet.safetensors"),
+            comfy_sub("Comfy-Org/BiRefNet-v2", "background_removal/birefnet_v2_dis5k_bf16.safetensors", "background_removal", "birefnet-v2"),
         ], vram: 2.0, ram: 0.0, card: "comfyui" },
         Pack { id: "upscale", title: "Upscale", text: "SeedVR2 7B + 3B (ComfyUI, int8): pictures to 1080p or 4K, videos to 1080p".into(), gb: 12.3, items: vec![
             comfy_same("Comfy-Org/SeedVR2", "diffusion_models/seedvr2_7b_int8_convrot.safetensors"),
             comfy_same("Comfy-Org/SeedVR2", "diffusion_models/seedvr2_3b_int8_convrot.safetensors"),
             comfy_same("Comfy-Org/SeedVR2", "vae/seedvr2_ema_vae_fp16.safetensors"),
         ], vram: 10.0, ram: 0.0, card: "comfyui" },
+        // FLUX 3 Image Klein (Black Forest Labs; FLUX Kommunity License: free for non-commercial use, and commercially
+        // under US$5M a year in revenue; outputs aren't restricted). Gated like Foley's LoRA: accept the licence on its
+        // Hugging Face page once, then Packs downloads it with the token. Comfy-Org's int8, ComfyUI 0.48+.
+        Pack { id: "flux3", title: "FLUX 3 Klein", text: "FLUX 3 Image Klein (ComfyUI 0.48+, int8, 15 steps): a quick picture model that fits one 12 GB card (gated: accept its licence on Hugging Face, free under US$5M revenue)".into(), gb: 11.0, items: [
+            ("diffusion_models/flux3-image-klein-int8-convrot.safetensors", "diffusion_models"),
+            ("text_encoders/qwen3vl_4b_int8_convrot.safetensors", "text_encoders"),
+            ("vae/flux2-vae.safetensors", "vae"),
+        ].iter().map(|(p, d)| comfy_sub("black-forest-labs/flux-3-image-klein-comfy", p, d, "flux3-klein")).collect(), vram: 10.0, ram: 0.0, card: "comfyui" },
+        // Kandinsky ImageSR 2.0 (Kandinsky Lab, MIT) for Upscale on pictures, through its own ComfyUI node (Diffusers):
+        // the int8 ConvRot transformer and the BF16 bundle's config and VAE at the revision its README pins. Its node
+        // needs transformers 5.20+ and diffusers 0.41+ (it brings them); every other node Prestige uses loaded with them.
+        Pack { id: "upscale-kandinsky", title: "Upscale · Kandinsky", text: "Kandinsky ImageSR 2.0 (ComfyUI, int8): sharper picture upscales, ×2 or ×4; pick it in the image settings (Upscale pictures with); restart the services after".into(), gb: 4.2, items: {
+            const REV: &str = "44f95143faaac940723baba66e82ad01e8f0cba7";
+            let bundle = |f: &str| Item::File { url: format!("https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0/resolve/{REV}/{f}"), dest: format!(r"models\comfy\kandinsky-imagesr\bundle\{}", f.replace('/', r"\")), alts: vec![] };
+            vec![
+                Item::ComfyNode { name: "kandinsky-imagesr".into(), url: "https://github.com/kandinskylab/kandinsky-image-sr.git".into(), steps: vec![
+                    uv(&["pip", "install", "-q", "-p", "{venv}", "{node}", "gguf>=0.19,<1", "comfy-kitchen>=0.2.42,<1"]),
+                ] },
+                Item::File { url: hf("kandinskylab/Kandinsky-ImageSR-2.0-INT8-ConvRot", "Kandinsky-ImageSR-2.0-INT8-ConvRot.safetensors"), dest: r"models\comfy\kandinsky-imagesr\Kandinsky-ImageSR-2.0-INT8-ConvRot.safetensors".into(), alts: vec![] },
+                bundle("model_index.json"),
+                bundle("transformer/config.json"),
+                bundle("vae/config.json"),
+                bundle("vae/diffusion_pytorch_model.safetensors"),
+            ]
+        }, vram: 8.0, ram: 0.0, card: "comfyui" },
         // MOSS-Image, in a moss\ folder of each model folder (its files can be a junction to another drive). The Alpha
         // LoRA (transparent pictures) is non-commercial research use only; trmz's RGBA VAE is Apache-2.0.
         Pack { id: "moss", title: "MOSS-Image", text: "MOSS-Image (ComfyUI 0.42+, int8, 8 steps): a second picture model, best with text and layouts, its edit LoRA, and transparent pictures (Alpha LoRA, non-commercial licence)".into(), gb: 14.9, items: [
@@ -208,6 +242,14 @@ pub fn catalog(ollama_gb: f64) -> Vec<Pack> {
             moss("lodestones/Kromoss", "diffusion_models/kromoss_int8_convrot.safetensors", "diffusion_models", None),
             moss("lodestones/Kromoss", "8-steps-dmd2-lora.safetensors", "loras", Some("kromoss-8-steps-dmd2-lora.safetensors")),
         ], vram: 8.5, ram: 0.0, card: "comfyui" },
+        // Ming-Image-0.2 Design (inclusionAI, MIT; ComfyUI 0.48+), in a ming-image\ folder of each model folder (it can be
+        // a junction to another drive). Its 18 GB Ling text encoder doesn't fit a 12 GB card: workstation_gpus loads it
+        // with part of it in system RAM (~20 s a picture once loaded on an RTX 3060, 36 s from cold).
+        Pack { id: "ming", title: "Ming-Image", text: "Ming-Image 0.2 (ComfyUI 0.48+, int8, 12 steps): the top open picture model (Dec 2026), best with posters, layouts and lettering; part of its text encoder runs from RAM".into(), gb: 25.9, items: [
+            ("diffusion_models/ming_image_0.2_design_int8_convrot.safetensors", "diffusion_models"),
+            ("text_encoders/ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors", "text_encoders"),
+            ("vae/ming_image_vae_bf16.safetensors", "vae"),
+        ].iter().map(|(p, d)| comfy_sub("Comfy-Org/Ming-Image", p, d, "ming-image")).collect(), vram: 11.0, ram: 16.0, card: "comfyui" },
         // Tencent's Hy-Nomas world model for /world (Explore a world): its int8 DiT (Apache-2.0), the PixelUMM decoder and
         // encoder (NVIDIA One-Way Noncommercial License: research and evaluation only) and Qwen-Image's Qwen2.5-VL text
         // encoder, through PedroMarinhoDev's ComfyUI-Hy-Nomas nodes (GPL-3.0, no Python dependencies). Each 5 s segment

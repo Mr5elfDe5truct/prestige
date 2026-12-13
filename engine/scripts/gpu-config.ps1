@@ -79,6 +79,10 @@ function Get-GpuPlan($Root, [string]$Mode = "") {
         $svc.ollama = @($small); $svc.openwebui = @($small)
         $svc.voice = if ($small.GB -ge 7.5) { @($small) } else { @($big) }
         if ($Mode -eq "pool") { $svc.llama = $pool }
+        # A second card of 11 GB or more (two RTX 3060s, say) also works for ComfyUI: the diffusion model stays on the
+        # big card, the parts around it go on the second one when they fit (comfyAux). A smaller card stays out of its
+        # way: on a 6 GB RTX 2060 the extra room didn't make renders faster.
+        if ($small.GB -ge 11) { $svc.comfyui = @($big, $small) }
     }
     # Per-service overrides: "big", "small", "all", or a card (index, UUID or name), or a list of them.
     $over = Get-Setting $s "services" $null
@@ -121,15 +125,16 @@ function Get-GpuPlan($Root, [string]$Mode = "") {
         if ($fitOn) { $notes += "tensorSplit is set, so llama.cpp uses the ini's offload settings instead of --fit"; $fitOn = $false }
     }
 
-    # ComfyUI on two or more cards: the diffusion model and its latents stay on the first (big) one, and the VAEs and
-    # LTX upscaler load on the second (tools\comfy_nodes\workstation_gpus). VRAM doesn't pool for one model, but these
-    # parts can move. Text encoders stay on the big card by default: they run before the diffusion model loads, so they
-    # don't add to its peak, and ComfyUI's dynamic VRAM ran out of memory streaming LTX-2.5's 15 GB Gemma encoder onto a
-    # 6 GB second card. comfyAux: "auto" (vae,upscaler), "off", or a list such as "text_encoder,vae,upscaler".
+    # ComfyUI on two or more cards: the diffusion model and its latents stay on the first (big) one, and the LTX upscaler
+    # loads on the second (tools\comfy_nodes\workstation_gpus). VRAM doesn't pool for one model, but these parts can
+    # move. With a second card of 11 GB or more, its VAEs and text encoders go there too; the node moves a text encoder
+    # only when it fits in that card's free memory as it loads, so a big one (LTX-2.5's 15 GB Gemma, which ComfyUI's
+    # dynamic VRAM couldn't stream onto a 6 GB card) stays on the main card. comfyAux: "auto", "off", or a list such
+    # as "text_encoder,vae,upscaler".
     $aux = "$(Get-Setting $s "comfyAux")".ToLower() -replace "\s", ""
     $comfyAux = $null
     if ($svc.comfyui.Count -gt 1 -and $aux -notin "off", "false", "none") {
-        $comfyAux = if ($aux -in "auto", "on", "true") { "upscaler" } else { $aux }
+        $comfyAux = if ($aux -notin "auto", "on", "true") { $aux } elseif ($svc.comfyui[1].GB -ge 11) { "upscaler,vae,text_encoder" } else { "upscaler" }
     }
 
     # comfyQuick "on": a second, small ComfyUI on the small card (port 8189) for quick jobs, Prestige's click to select

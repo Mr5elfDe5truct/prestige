@@ -219,8 +219,11 @@ It installs into `%USERPROFILE%\RG Studios\Workstation` (change it with `-Root`)
 | `transcribe` | Phonon-2 speech-to-text (CPU) and Nemotron 3 Diarization (NeMo-Speech.cpp, CUDA) for Prestige's Transcribe: recordings and videos to text with who said what | 1 GB |
 | `3d` | Pixal3D for Prestige's Picture to 3D (ComfyUI): a picture to a textured .glb | 9.3 GB |
 | `talk` | InfiniteTalk for Prestige's talking characters (ComfyUI): Wan 2.1 14B Q4_K_M, the lightx2v LoRA, InfiniteTalk's audio patch and wav2vec2 | 17.4 GB |
-| `select` | SAM 3.1 and BiRefNet for Prestige's click to select, cut-outs and background removal (ComfyUI) | 2.2 GB |
+| `select` | SAM 3.1 and BiRefNet (v2 too, with ComfyUI 0.48+) for Prestige's click to select, cut-outs and background removal (ComfyUI) | 2.8 GB |
 | `upscale` | SeedVR2 7B and 3B (int8) and its VAE for Prestige's Upscale (ComfyUI) | 12.3 GB |
+| `upscale-kandinsky` | Kandinsky ImageSR 2.0 (int8) and its node for sharper picture upscales; picked in Prestige's image settings. Prestige installs it; not in install.ps1 | 4.2 GB |
+| `ming` | Ming-Image 0.2 Design (int8) for Prestige's third picture model: posters, layouts, lettering (ComfyUI 0.48+) | 25.9 GB |
+| `flux3` | FLUX 3 Image Klein (int8) for a quick picture model that fits one 12 GB card (ComfyUI 0.48+). Gated: Prestige installs it with your Hugging Face token; not in install.ps1 | 11 GB |
 
 With any pack it also gets Qwen3-Embedding 0.6B (0.6 GB), which Prestige's Knowledge uses to read your files.
 

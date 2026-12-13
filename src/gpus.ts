@@ -195,10 +195,17 @@ export function comfyCards(): { main?: Gpu; aux?: Gpu; parts: string[] } {
   return { main, aux: parts.length ? aux : undefined, parts };
 }
 
+/** The cards a service needs room on: ComfyUI only its main card. What it puts on a second card (VAEs, text encoders)
+ *  is small and goes there only when it fits, so the models already on that card can stay. */
+function roomCards(s: Service): Gpu[] {
+  const c = cardsFor(s);
+  return s === "comfyui" ? c.slice(0, 1) : c;
+}
+
 /** Whether two services have a card in common, so one has to make room for the other. */
 export function sharesCard(a: Service, b: Service): boolean {
-  const x = cardsFor(a).map((g) => g.index);
-  return x.length === 0 || cardsFor(b).some((g) => x.includes(g.index));
+  const x = roomCards(a).map((g) => g.index);
+  return x.length === 0 || roomCards(b).some((g) => x.includes(g.index));
 }
 
 /** The context Ollama models run with: 32k on 12 GB, less on small cards (the plan sizes it to Ollama's card). */

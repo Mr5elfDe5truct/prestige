@@ -72,16 +72,31 @@ With a second card of 8 GB or more, the 9B and the voices fit on it too.
 VRAM doesn't pool for one model: a diffusion model runs on one card. What can move are the parts around it, and with
 two or more cards for ComfyUI (`"services": { "comfyui": "all" }`), the Workstation's own ComfyUI node
 (`tools\comfy_nodes\workstation_gpus`, copied into ComfyUI on every start) loads them on the second card through
-ComfyUI's own loaders, so every workflow benefits without changes:
+ComfyUI's own loaders, so every workflow benefits without changes.
 
-| Part | Default | Why |
+**A second card of 11 GB or more** (two RTX 3060s): ComfyUI gets both cards by default, the big one first, and its
+second card holds the upscaler, the VAEs and the text encoders that fit:
+
+| Part | Where | Why |
 |---|---|---|
 | LTX latent upscaler (1 GB) | second card | it would otherwise sit beside LTX-2.5's second pass on the main card |
-| VAEs | main card (`comfyAux` opts in) | a card without bf16 (RTX 20-series) runs LTX's VAE in fp32 (2.8 GB) and a 5 s 768×512 decode ran out of memory on a 6 GB 2060 |
-| Text encoders | main card (`comfyAux` opts in) | they run and unload before the diffusion model loads, so they don't add to its peak; ComfyUI's dynamic VRAM ran out of memory streaming LTX-2.5's 15 GB Gemma encoder onto a 6 GB card |
+| VAEs | second card | the main card keeps its room for the diffusion model and its latents |
+| Text encoders | second card **if it fits** | measured as each loads: its weights plus 1.5 GB against that card's free memory. Wan's 6.3 GB umT5 moved with 11 GB free there; with 7 GB already in use there (the voice server) it stayed on the main card |
 
-ComfyUI is on the big card alone by default: on the pair below, the extra room didn't make renders faster, and
-giving ComfyUI the small card means Ollama's models there get unloaded before each render.
+Only ComfyUI's main card is cleared before a render (`unloadAll(…, "comfyui")`): the voice server or a chat model on
+the second card stays loaded, and a text encoder that doesn't fit beside them simply stays on the main card.
+
+**A smaller second card** (a 6 GB RTX 2060): ComfyUI stays on the big card alone. On that pair the extra room didn't
+make renders faster, and giving ComfyUI the small card meant Ollama's models there were unloaded before each render.
+With ComfyUI given both cards by hand, `comfyAux` "auto" moves only the LTX upscaler: a card without bf16 (RTX
+20-series) runs LTX's VAE in fp32 (2.8 GB) and a 5 s 768×512 decode ran out of memory on the 2060, and ComfyUI's
+dynamic VRAM ran out of memory streaming LTX-2.5's 15 GB Gemma encoder onto it.
+
+**Text encoders bigger than the main card** (Ming-Image's 18 GB Ling, MiniMax-H3's 14.6 GB Qwen3-VL, LTX-2.5's
+15.4 GB Gemma on a 12 GB card) load with ComfyUI's older estimate-based loader, part in VRAM and the rest in system
+RAM. ComfyUI 0.48's dynamic VRAM failed on Ming's with "HostBuffer.read_file_slice failed" and a CUDA out-of-memory
+error, then crashed the process; H3's did the same. Measured on an RTX 3060: a Ming-Image picture took 36 s from cold this way, against
+282 s with its text encoder on the CPU, and 20 s once loaded.
 
 LTX-2.5 text to video, measured with `nvidia-smi` and ComfyUI's log. Its diffusion model is 15.7 GB, so ComfyUI always
 streams part of it from system RAM; a longer clip leaves less of it on the card and takes longer, but doesn't fail:
