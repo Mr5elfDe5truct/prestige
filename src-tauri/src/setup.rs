@@ -330,8 +330,8 @@ fn step_comfy(r: &Run, own: bool) -> Result<(), String> {
         }
     };
     let venv = python.parent().and_then(Path::parent).ok_or("bad ComfyUI python path")?.to_path_buf();
-    // The custom nodes the workflows use: GGUF loaders (leejet's, with Qwen-Image-2.1) and KJNodes.
-    for (name, url) in [("ComfyUI-GGUF", "https://github.com/leejet/ComfyUI-GGUF.git"), ("ComfyUI-KJNodes", "https://github.com/kijai/ComfyUI-KJNodes.git")] {
+    // The custom nodes the workflows use (prep::COMFY_NODES), each at its tested commit.
+    for (name, url, commit) in prep::COMFY_NODES {
         let node = dir.join("custom_nodes").join(name);
         if node.join(".git").exists() {
             // city96's GGUF nodes, as older installs have them: switch to leejet's, which Qwen-Image-2.1 needs.
@@ -347,7 +347,7 @@ fn step_comfy(r: &Run, own: bool) -> Result<(), String> {
             continue;
         }
         r.emit("comfyui", "running", &format!("getting {name}"));
-        r.cmd(&dir, "git", &["clone", "--depth", "1", url, &node.to_string_lossy(), "-q"])?;
+        prep::install_comfy_node(&dir, name, url, commit)?;
         if node.join("requirements.txt").exists() {
             r.cmd(&dir, "uv", &["pip", "install", "-p", &venv.to_string_lossy(), "-r", &node.join("requirements.txt").to_string_lossy(), "-q"])?;
         }

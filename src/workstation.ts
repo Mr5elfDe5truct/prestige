@@ -253,7 +253,7 @@ function gpusHtml(g: Json, err: string | null): string {
     <div class="ws-grid">
       ${select("gpu.llamaFit", g.llamaFit, [[null, "Auto (on unless one 12 GB card)"], ["on", "On: llama.cpp sizes itself to the cards"], ["off", "Off: use each model's own settings"]], "llama.cpp --fit")}
       <label>Tensor split<input data-json="gpu.tensorSplit" type="text" spellcheck="false" placeholder="auto, or e.g. 12,6" value="${esc(g.tensorSplit === "auto" ? "" : (g.tensorSplit ?? ""))}" /><small class="muted">pooled llama.cpp only; setting it turns --fit off</small></label>
-      ${select("gpu.comfyAux", g.comfyAux, [[null, "Auto (the LTX upscaler)"], ["off", "Nothing: all on the main card"], ["upscaler,vae", "Upscaler and VAEs"], ["upscaler,vae,text_encoder", "Upscaler, VAEs and text encoders"]], "ComfyUI's second card holds", "only with ComfyUI on two cards")}
+      ${select("gpu.comfyAux", g.comfyAux, [[null, "Auto (the LTX upscaler; with 11 GB or more also VAEs, and text encoders that fit)"], ["off", "Nothing: all on the main card"], ["upscaler,vae", "Upscaler and VAEs"], ["upscaler,vae,text_encoder", "Upscaler, VAEs and text encoders"]], "ComfyUI's second card holds", "only with ComfyUI on two cards")}
     </div>
     ${check("gpu.comfyQuick", g.comfyQuick === "on" || g.comfyQuick === true, "Quick ComfyUI on the small card for click to select (port 8189, ~2.4 GB of RAM)", { on: "on", off: null })}
     ${multi ? `<h3 class="ws-sub">Leave alone</h3>${cards

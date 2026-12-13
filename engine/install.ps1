@@ -198,10 +198,11 @@ $PackInfo = [ordered]@{
     transcribe = @{ GB = 1.0; Text = "Transcribe     Phonon-2 + Nemotron 3 Diarization - recordings to text with who said what" }
     "3d"     = @{ GB = 9.3;  Text = "Picture to 3D  Pixal3D (ComfyUI, int8) - a picture to a textured 3D model (.glb)" }
     talk     = @{ GB = 17.4; Text = "Talking        InfiniteTalk on Wan 2.1 14B (ComfyUI, GGUF) - a face and a voice to a lip-synced video" }
-    select   = @{ GB = 2.2;  Text = "Select         SAM 3.1 + BiRefNet (ComfyUI) - click or name to select, cut-outs, background removal" }
+    select   = @{ GB = 2.8;  Text = "Select         SAM 3.1 + BiRefNet v2 (ComfyUI) - click or name to select, cut-outs, background removal" }
     upscale  = @{ GB = 12.3; Text = "Upscale        SeedVR2 7B + 3B (ComfyUI, int8) - sharpen pictures to 1080p or 4K, videos to 1080p" }
     moss     = @{ GB = 14.9; Text = "MOSS-Image     MOSS-Image (ComfyUI 0.42+, int8, 8 steps) - a second picture model for text, layouts and edits" }
     kromoss  = @{ GB = 6.6;  Text = "Kromoss        Kromoss for MOSS-Image - more natural people (needs moss)" }
+    ming     = @{ GB = 25.9; Text = "Ming-Image     Ming-Image 0.2 (ComfyUI 0.48+, int8, 12 steps) - top open picture model; posters, layouts, lettering" }
     world    = @{ GB = 26.7; Text = "World          Hy-Nomas world model (ComfyUI) - explore a world a segment at a time; decoder non-commercial" }
 }
 Step 3 "Choosing models"
@@ -605,6 +606,8 @@ if ($Packs -contains "select") {
                      @("Comfy-Org/BiRefNet", "background_removal/birefnet.safetensors"))) {
         Download (HF $f[0] $f[1]) (Join-Path $comfyModels ($f[1] -replace "/", "\"))
     }
+    # BiRefNet v2 (MIT, ComfyUI 0.48+): cleaner edges; Prestige uses it for Remove background when it's there.
+    Download (HF "Comfy-Org/BiRefNet-v2" "background_removal/birefnet_v2_dis5k_bf16.safetensors") "$comfyModels\background_removal\birefnet-v2\birefnet_v2_dis5k_bf16.safetensors"
 }
 if ($Packs -contains "moss") {
     # MOSS-Image (OpenMOSS, Apache-2.0) for workflows\moss-image-turbo.api.json: int8 DiT, Qwen3.5-9B text encoder
@@ -634,6 +637,15 @@ if ($Packs -contains "world") {
                      @("PedroMarinhoDev/Hy-Nomas-ComfyUI", "hy_nomas_pixelumm_fp8.safetensors", "vae"),
                      @("Comfy-Org/Qwen-Image_ComfyUI", "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors", "text_encoders"))) {
         Download (HF $f[0] $f[1]) (Join-Path $comfyModels "$($f[2])\hy-nomas\$(Split-Path $f[1] -Leaf)")
+    }
+}
+if ($Packs -contains "ming") {
+    # Ming-Image-0.2 Design (inclusionAI, MIT) for workflows\ming-image.api.json: Comfy-Org's int8 DiT, its 18 GB Ling
+    # text encoder (loaded partly into system RAM by tools\comfy_nodes\workstation_gpus) and VAE, in ming-image\ folders.
+    foreach ($f in "diffusion_models/ming_image_0.2_design_int8_convrot.safetensors", "text_encoders/ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors",
+                   "vae/ming_image_vae_bf16.safetensors") {
+        $folder, $name = $f -split "/", 2
+        Download (HF "Comfy-Org/Ming-Image" $f) "$comfyModels\$folder\ming-image\$name"
     }
 }
 if ($Packs -contains "kromoss") {

@@ -9,7 +9,7 @@ import { aboutTime, settings, update } from "./gensettings";
 import { askSongEdit, editSecs, type EditTask, INSTRUMENTAL_PARTS, type SongEdit, type SongSource, stemSecs } from "./songedit";
 import { openLaser } from "./laser";
 import { imageIn } from "./reference";
-import { $, deps, INSTRUMENTAL, isInstrumental, REDRAW_MP, renderCreate, run, setMode, workflows } from "./studio";
+import { $, deps, INSTRUMENTAL, isInstrumental, pictureUpscaler, REDRAW_MP, renderCreate, run, setMode, workflows } from "./studio";
 import { ACE_MODELS, anglePrompt, ANGLES, type Asset, ELEVATIONS, FOLEY_LOAD_SECS, FOLEY_MAX_SECONDS, FOLEY_WINDOW, FOLEY_WINDOW_SECS, MODES, MP, outfitPrompt, plan, type RestoreKind, restorePrompt, SWAP, SWAP_STEPS, type SwapQuality, type UpscaleSize, XL_FIXED_SECS, XL_SECS_PER_SECOND } from "./modes";
 import { refresh } from "./cards";
 import { closeLightbox } from "./gallery";
@@ -74,10 +74,10 @@ export async function upscale(a: Asset, size: UpscaleSize) {
   closeLightbox();
   const video = a.kind === "video";
   const name = size === 1080 ? "1080p" : "4K";
-  const secs = video ? MODES.upvideo.secs * Math.max(1, await videoSeconds(a.path)) : MODES.upimage.secs;
+  const secs = video ? MODES.upvideo.secs * Math.max(1, await videoSeconds(a.path)) : MODES[pictureUpscaler()].secs;
   deps.toast(`Upscaling to ${name}: ${aboutTime(secs)}. It opens when it's done.`);
   try {
-    const out = await run(video ? "upvideo" : "upimage", `${a.prompt || a.name}`, a, { upscale: size }, undefined, {
+    const out = await run(video ? "upvideo" : pictureUpscaler(), `${a.prompt || a.name}`, a, { upscale: size }, undefined, {
       from: "Upscale",
       title: `${a.name} to ${name}`,
     });

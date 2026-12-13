@@ -1,7 +1,7 @@
 import { characterById, characters, faceBlob } from "./characters";
 import { lastSeed, reset, settings, type SettingsKey, update } from "./gensettings";
 import { CONSENT, loadReference, type Reference, referenceFromBase64, type RefKind, refPrefs, setRefPrefs } from "./reference";
-import { animatePick, buttonText, cancelJob, canPick, chained, deps, enqueue, ensureWorkflows, flipModel, frameSize, items, modeOf, pictureMode, promptHint, type QJob, REDRAW_MP, refImageMode, refVideo, refWhat, renderQueue, retryJob, rq, summary, workflowOf, workflows, findItem } from "./studio";
+import { animatePick, buttonText, cancelJob, canPick, pictureUpscaler, chained, deps, enqueue, ensureWorkflows, flipModel, frameSize, items, modeOf, pictureMode, promptHint, type QJob, REDRAW_MP, refImageMode, refVideo, refWhat, renderQueue, retryJob, rq, summary, workflowOf, workflows, findItem } from "./studio";
 import { type Asset, type GenMode, MP, plan, settingsKey, type Source, type UpscaleSize } from "./modes";
 import { fieldValue, loadSviModels, settingsFields, sviModels } from "./settingsform";
 import { refresh } from "./cards";
@@ -177,7 +177,7 @@ export async function phoneAct(path: string, what: string, text: string) {
       const size: UpscaleSize = what === "up4k" ? 2160 : 1080;
       const video = a.kind === "video";
       if (!workflows[video ? "upvideo" : "upimage"]) throw new Error("Upscaling needs the Workstation's upscale pack.");
-      return queued(enqueue(video ? "upvideo" : "upimage", a.prompt || a.name, a, { upscale: size }, { from: "phone", title: `${a.name} to ${size === 1080 ? "1080p" : "4K"}` }));
+      return queued(enqueue(video ? "upvideo" : pictureUpscaler(), a.prompt || a.name, a, { upscale: size }, { from: "phone", title: `${a.name} to ${size === 1080 ? "1080p" : "4K"}` }));
     }
     case "model3d":
       if (!workflows.model3d) throw new Error("Picture to 3D needs the Workstation's 3d pack.");

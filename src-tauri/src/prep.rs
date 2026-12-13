@@ -239,6 +239,12 @@ pub fn gpu_plan(all: &[Gpu], s: &Value, mode: &str) -> Option<Plan> {
         if mode == "pool" {
             svc.insert("llama".into(), pool.clone());
         }
+        // A second card of 11 GB or more (two RTX 3060s, say) also works for ComfyUI: the diffusion model stays on the
+        // big card, and the parts around it go on the second one when they fit (comfyAux). A smaller card stays out of
+        // ComfyUI's way: on a 6 GB RTX 2060 the extra room didn't make renders faster.
+        if let Some(sm) = small.clone().filter(|sm| sm.gb() >= 11.0) {
+            svc.insert("comfyui".into(), vec![big.clone(), sm]);
+        }
     }
     // Per-service overrides: "big", "small", "all", or a card (index, UUID or name), or a list of them.
     if let Some(over) = setting(s, "services").and_then(|v| v.as_object()) {
@@ -306,10 +312,20 @@ pub fn gpu_plan(all: &[Gpu], s: &Value, mode: &str) -> Option<Plan> {
         }
     }
 
-    // ComfyUI on two or more cards: VAEs and the LTX upscaler on the second (tools\comfy_nodes\workstation_gpus).
+    // ComfyUI on two or more cards: the LTX upscaler on the second (tools\comfy_nodes\workstation_gpus), and with a
+    // second card of 11 GB or more its VAEs and text encoders too. The node moves a text encoder only when it fits in
+    // that card's free memory as it loads, so a big one (LTX-2.5's Gemma) stays on the main card.
     let aux: String = setting_text(s, "comfyAux", "auto").to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
-    let comfy_aux = (svc["comfyui"].len() > 1 && !["off", "false", "none"].contains(&aux.as_str()))
-        .then(|| if ["auto", "on", "true"].contains(&aux.as_str()) { "upscaler".to_string() } else { aux });
+    let aux_big = svc["comfyui"].get(1).is_some_and(|g| g.gb() >= 11.0);
+    let comfy_aux = (svc["comfyui"].len() > 1 && !["off", "false", "none"].contains(&aux.as_str())).then(|| {
+        if !["auto", "on", "true"].contains(&aux.as_str()) {
+            aux
+        } else if aux_big {
+            "upscaler,vae,text_encoder".to_string()
+        } else {
+            "upscaler".to_string()
+        }
+    });
 
     // comfyQuick "on": a second, small ComfyUI on the small card (port 8189) for click to select.
     let quick = setting_text(s, "comfyQuick", "auto").to_lowercase();
@@ -493,7 +509,8 @@ pub fn tool_config(base: &str, extra: Option<&str>, root: &Path, notes: &mut Vec
     Ok(base)
 }
 
-/// ComfyUI: the one install.ps1 puts in apps\ComfyUI, or else Comfy Desktop's install with the GGUF nodes, then the
+/// ComfyUI: the one install.ps1 puts in apps\ComfyUI, or else Comfy Desktop's install: one named "Prestige…" (a build
+/// kept for Prestige, so its custom nodes and packages don't touch your own), then one with the GGUF nodes, then the
 /// most recently used. (folder, python)
 pub fn find_comfy(root: &Path) -> Option<(PathBuf, PathBuf)> {
     let own = root.join("apps").join("ComfyUI");
@@ -501,15 +518,17 @@ pub fn find_comfy(root: &Path) -> Option<(PathBuf, PathBuf)> {
         return Some((own, root.join("envs").join("comfyui").join("Scripts").join("python.exe")));
     }
     let installs = local_app_data().join("Comfy-Desktop").join("ComfyUI-Installs");
-    let mut found: Vec<(bool, std::time::SystemTime, PathBuf)> = fs::read_dir(installs)
+    let mut found: Vec<((bool, bool), std::time::SystemTime, PathBuf)> = fs::read_dir(installs)
         .ok()?
         .flatten()
-        .map(|e| e.path().join("ComfyUI"))
-        .filter(|c| c.join(".venv").join("Scripts").join("python.exe").exists())
-        .map(|c| {
+        .map(|e| e.path())
+        .filter(|d| d.join("ComfyUI").join(".venv").join("Scripts").join("python.exe").exists())
+        .map(|d| {
+            let named = d.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("prestige"));
+            let c = d.join("ComfyUI");
             let nodes = c.join("custom_nodes");
             let modified = fs::metadata(&nodes).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-            (nodes.join("ComfyUI-GGUF").exists(), modified, c)
+            ((named, nodes.join("ComfyUI-GGUF").exists()), modified, c)
         })
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
@@ -518,6 +537,23 @@ pub fn find_comfy(root: &Path) -> Option<(PathBuf, PathBuf)> {
         (c, py)
     })
 }
+
+/// The custom nodes Prestige's workflows use, each pinned to a commit tested with them: (folder, repository, commit).
+/// GGUF loaders (leejet's, with Qwen-Image-2.1), KJNodes (VAELoaderKJ, SVI), AusBoss (Redraw's tiled upscale), Video
+/// Helper Suite (Foley's video loader), and what long video (Wan 2.2 SVI) uses: Easy-Use, LayerStyle, Fill-Nodes'
+/// FILM, essentials, Memory Cleanup and Reserved VRAM.
+pub const COMFY_NODES: [(&str, &str, &str); 10] = [
+    ("ComfyUI-GGUF", "https://github.com/leejet/ComfyUI-GGUF", "373048b8403a7820620065210a691263d4da0a61"),
+    ("ComfyUI-KJNodes", "https://github.com/kijai/ComfyUI-KJNodes", "d3cfe21625e5170126ce06fbfcfe1d88108688c3"),
+    ("ComfyUI-AusBoss", "https://github.com/ausboss/ComfyUI-AusBoss", "838e4fdfbe505befe4c25c16583667407d125a16"),
+    ("ComfyUI-VideoHelperSuite", "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite", "4d907bee61e92c2e65af3bd6383a4e4d356126d1"),
+    ("ComfyUI-Easy-Use", "https://github.com/yolain/ComfyUI-Easy-Use", "67afdc8204683e32549e63b7b02dc006d20441fa"),
+    ("ComfyUI_LayerStyle", "https://github.com/chflame163/ComfyUI_LayerStyle", "a3459a7638c4c2839878089c105c73af0eb2edd2"),
+    ("ComfyUI_Fill-Nodes", "https://github.com/filliptm/ComfyUI_Fill-Nodes", "a32f9b6a5a55528731d9e6c38a2fd2ce89cb2819"),
+    ("ComfyUI_essentials_mb", "https://github.com/MinorBoy/ComfyUI_essentials_mb", "09e7dce4aa3d734151b772da4a4b3abe1c62e7e2"),
+    ("Comfyui-Memory_Cleanup", "https://github.com/LAOGOU-666/Comfyui-Memory_Cleanup", "58de13a6090e04408e343501ff8902c034d9f518"),
+    ("ComfyUI-ReservedVRAM", "https://github.com/Windecay/ComfyUI-ReservedVRAM", "cd9f1911d960e3d31b3908867c638a19e5d42af3"),
+];
 
 /// Model folders ComfyUI should see: models\comfy (and models\comfy-fast), plus Comfy Desktop's shared models.
 pub fn comfy_yaml(root: &Path, fast: bool, shared: Option<&Path>) -> String {
@@ -569,15 +605,54 @@ pub fn missing_packages(requirements: &str, site_packages: &Path) -> Vec<String>
 /// The workflows' custom nodes (GGUF loaders, KJNodes) need Python packages in ComfyUI's environment. Comfy Desktop
 /// rebuilds its .venv when it updates, which drops them and ComfyUI then fails every render with "Node 'UnetLoaderGGUF'
 /// not found": put them back before ComfyUI starts.
+/// Puts one of COMFY_NODES in custom_nodes at its pinned commit. A folder that's already there is left as it is: it may
+/// be a newer version someone chose, and Prestige doesn't change their ComfyUI behind their back.
+pub fn install_comfy_node(dir: &Path, name: &str, url: &str, commit: &str) -> Result<(), String> {
+    let node = dir.join("custom_nodes").join(name);
+    if node.exists() {
+        return Ok(());
+    }
+    let n = node.to_string_lossy().into_owned();
+    let git = |args: &[&str]| -> Result<(), String> {
+        let o = hidden(&mut Command::new("git")).args(args).stdin(Stdio::null()).output().map_err(|e| format!("git couldn't run: {e}"))?;
+        if o.status.success() { Ok(()) } else { Err(format!("git {}: {}", args[0], String::from_utf8_lossy(&o.stderr).trim())) }
+    };
+    let steps = || -> Result<(), String> {
+        git(&["init", "-q", &n])?;
+        git(&["-C", &n, "remote", "add", "origin", url])?;
+        git(&["-C", &n, "fetch", "-q", "--depth", "1", "origin", commit])?;
+        git(&["-C", &n, "checkout", "-q", "FETCH_HEAD"])
+    };
+    steps().map_err(|e| {
+        let _ = fs::remove_dir_all(&node);
+        format!("couldn't get {name}: {e}")
+    })
+}
+
+/// The pinned custom nodes the workflows use, for a ComfyUI that hasn't got them yet (a new Comfy Desktop build for
+/// Prestige, say). Their Python packages follow in ensure_node_packages.
+fn ensure_comfy_nodes(dir: &Path, notes: &mut Vec<String>) {
+    for (name, url, commit) in COMFY_NODES {
+        if dir.join("custom_nodes").join(name).exists() {
+            continue;
+        }
+        match install_comfy_node(dir, name, url, commit) {
+            Ok(()) => notes.push(format!("ComfyUI: added {name}, which Prestige's workflows use")),
+            Err(e) => notes.push(format!("ComfyUI: {e}")),
+        }
+    }
+}
+
 fn ensure_node_packages(dir: &Path, python: &Path, notes: &mut Vec<String>) {
     let Some(venv) = python.parent().and_then(Path::parent) else { return };
     let site = venv.join("Lib").join("site-packages");
+    let ours: Vec<String> = COMFY_NODES.iter().map(|(n, _, _)| n.to_lowercase()).collect();
     let nodes: Vec<PathBuf> = fs::read_dir(dir.join("custom_nodes"))
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.file_name().is_some_and(|n| ["comfyui-gguf", "comfyui-kjnodes"].contains(&n.to_string_lossy().to_lowercase().as_str())))
+        .filter(|p| p.file_name().is_some_and(|n| ours.contains(&n.to_string_lossy().to_lowercase())))
         .collect();
     for node in nodes {
         let req = node.join("requirements.txt");
@@ -772,15 +847,18 @@ pub fn prepare(root: &Path) -> Result<Prepared, String> {
     if !svc.comfyui {
         b.off("comfyui", 8188, "switched off in the Workstation settings");
     } else if let Some((dir, python)) = find_comfy(root) {
-        // The Workstation's own nodes (and ashukae's MangaScreen), copied on every start so they follow this folder's version.
-        for n in ["workstation_gpus", "workstation_music", "workstation_lora", "manga_screen"] {
-            let from = root.join("tools").join("comfy_nodes").join(n);
-            if from.exists() {
-                if let Err(e) = copy_dir(&from, &dir.join("custom_nodes").join(n)) {
+        // The Workstation's own nodes (workstation_*, and ashukae's MangaScreen), copied on every start so they follow
+        // this folder's version. All of them: a new ComfyUI build has none (Faster video needs workstation_speed,
+        // transparent pictures workstation_rgba).
+        for from in fs::read_dir(root.join("tools").join("comfy_nodes")).into_iter().flatten().flatten().map(|e| e.path()) {
+            let Some(n) = from.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
+            if from.is_dir() && from.join("__init__.py").exists() {
+                if let Err(e) = copy_dir(&from, &dir.join("custom_nodes").join(&n)) {
                     notes.push(format!("couldn't copy ComfyUI node {n}: {e}"));
                 }
             }
         }
+        ensure_comfy_nodes(&dir, &mut notes);
         ensure_node_packages(&dir, &python, &mut notes);
         let output = root.join("data").join("comfy-output");
         let args = |port: u16| format!("main.py --listen 127.0.0.1 --port {port} --disable-smart-memory --extra-model-paths-config {} --output-directory {}", quote(&yaml), quote(&output));
@@ -917,6 +995,31 @@ color-matcher ; python_version >= '3.9'
         assert_eq!(s.theme, "dragon");
         assert_eq!(notes.len(), 3, "{notes:?}");
         assert!(keep_alive_ok("-1") && keep_alive_ok("1.5h") && !keep_alive_ok("5 m") && !keep_alive_ok("m"));
+    }
+
+    #[test]
+    fn two_twelve_gb_cards_share_comfyui() {
+        // Two RTX 3060s: ComfyUI keeps its diffusion model on the big card and puts the parts around it on the other.
+        let two = parse_gpus("0, GPU-aaa, NVIDIA GeForce RTX 3060, 12288\n1, GPU-bbb, NVIDIA GeForce RTX 3060, 12288\n");
+        let s = json!({ "bigGpu": "GPU-bbb", "services": { "llama": "all", "ollama": "big" } });
+        let p = gpu_plan(&two, &s, "").unwrap();
+        assert_eq!(p.services["comfyui"].iter().map(|g| g.index).collect::<Vec<_>>(), [1, 0], "the big card first");
+        assert_eq!(p.comfy_aux.as_deref(), Some("upscaler,vae,text_encoder"));
+        let env = gpu_env(Some(&p), Some("comfyui"));
+        assert_eq!(env["CUDA_VISIBLE_DEVICES"].as_deref(), Some("GPU-bbb,GPU-aaa"));
+        // Chosen by hand, or turned off, it's kept as it is.
+        let p = gpu_plan(&two, &json!({ "comfyAux": "vae" }), "").unwrap();
+        assert_eq!(p.comfy_aux.as_deref(), Some("vae"));
+        let p = gpu_plan(&two, &json!({ "comfyAux": "off" }), "").unwrap();
+        assert_eq!(p.comfy_aux, None);
+        // One card for ComfyUI when asked.
+        let p = gpu_plan(&two, &json!({ "services": { "comfyui": "big" } }), "").unwrap();
+        assert_eq!((p.services["comfyui"].len(), p.comfy_aux.clone()), (1, None));
+        // A 6 GB second card stays out of ComfyUI's way unless it's asked for.
+        let p = gpu_plan(&cards(), &json!({}), "").unwrap();
+        assert_eq!(p.services["comfyui"].len(), 1);
+        let p = gpu_plan(&cards(), &json!({ "services": { "comfyui": "all" } }), "").unwrap();
+        assert_eq!(p.comfy_aux.as_deref(), Some("upscaler"), "auto on a small second card: only the upscaler");
     }
 
     #[test]

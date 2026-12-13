@@ -122,6 +122,14 @@ export function settingsFields(gm: GenMode, src: Source | null = srcAsset): Fiel
       settings().image.editModel ?? "qwen",
       "For edits, Paint to change and Reference. MOSS-Image Fast is 8 steps, Quality 30; it needs the moss pack",
     );
+  if (m.family === "image" && workflows.upkandinsky)
+    field(
+      "Upscale pictures with",
+      "upscaler",
+      [["seedvr2", "SeedVR2"], ["kandinsky", "Kandinsky ImageSR 2.0 · sharper detail"]],
+      settings().image.upscaler ?? "seedvr2",
+      "What Upscale runs on pictures. Kandinsky needs the Upscale · Kandinsky pack",
+    );
   if (LIGHTNING_MODES.includes(gm))
     field("Speed", "edits", [["fast", "Fast · Lightning, 4 steps"], ["quality", "Quality · more steps"]], fast ? "fast" : "quality", "Fast is about 4× quicker; Quality keeps a little more colour and fine detail");
   if (m.family === "ltx") field("Quality", "quality", [["draft", "Draft · half size, one pass"], ["standard", "Standard · upscaled 2×"]], quality === "draft" ? "draft" : "standard");

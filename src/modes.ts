@@ -40,6 +40,7 @@ export type GenMode =
   | "cutout"
   | "vidcut"
   | "upimage"
+  | "upkandinsky"
   | "upvideo"
   | "angle"
   | "outfit"
@@ -48,6 +49,7 @@ export type GenMode =
   | "redraw4"
   | "redraw8"
   | "moss"
+  | "ming"
   | "person"
   | "foley"
   | "swap"
@@ -239,6 +241,21 @@ export const MODES: Record<GenMode, Mode> = {
   // its Qwen3.5-9B text encoder (w4a8) and FLUX.2's small VAE (workflows\moss-image-turbo.api.json). Best with
   // lettering and with a layout (layout.ts); Kromoss can stand in for it (mossGraph). Text to image only: references
   // and edits stay on Qwen-Image-2.1. On an RTX 3060 a 1024² picture took 14 s (21 s with loading), peaking at 8.1 GB.
+  // Ming-Image-0.2 Design (inclusionAI, MIT; Comfy-Org's int8 files, ComfyUI 0.48+): the top open picture model on
+  // Artificial Analysis' text-to-image board in December 2026, best at posters, layouts and lettering. 12 steps at
+  // guidance 1; on an RTX 3060 a 1024×1024 picture takes ~20 s once loaded, 36 s from cold (its 18 GB text encoder
+  // loads with part of it in system RAM: workstation_gpus).
+  ming: {
+    file: "ming-image.api.json",
+    label: "Ming-Image 0.2",
+    family: "image",
+    promptNode: "4",
+    seed: ["6", "seed"],
+    latent: "5",
+    steps: { draft: 8, standard: 12 },
+    secs: 20,
+    note: "design, posters and lettering",
+  },
   moss: {
     file: "moss-image-turbo.api.json",
     label: "MOSS-Image",
@@ -440,6 +457,18 @@ export const MODES: Record<GenMode, Mode> = {
   // Upscale and enhance: SeedVR2 (ByteDance, one-step diffusion restoration, ComfyUI's native nodes, 0.38's faster
   // version) redraws a picture at 1080p or 4K with real detail, in tiles so it fits 12 GB
   // (workflows\seedvr2-upscale-image.api.json). Pictures use the 7B model; secs is for 4K.
+  // Kandinsky ImageSR 2.0 (Kandinsky Lab, MIT) through its own ComfyUI node, int8 ConvRot: ×2 or ×4, then resized to
+  // the size picked (nodes 3 and 12 as in SeedVR2's). A 1024×1024 picture to 2048×2048 took 40 s on an RTX 3060 from
+  // cold. Picked in the image settings (Upscale pictures with).
+  upkandinsky: {
+    file: "kandinsky-imagesr.api.json",
+    label: "Kandinsky ImageSR 2.0",
+    family: "upscale",
+    promptNode: "",
+    seed: ["", ""],
+    secs: 40,
+    imageNode: "1",
+  },
   upimage: {
     file: "seedvr2-upscale-image.api.json",
     label: "SeedVR2",

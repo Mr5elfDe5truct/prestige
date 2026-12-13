@@ -19,7 +19,10 @@ export interface ImageSettings {
   moss?: MossModel; // MOSS-Image's model: the SFT release or lodestones' Kromoss fine-tune
   editModel?: EditModel; // what edits, Paint to change and Reference run on
   transparent?: "off" | "on"; // a new picture on a transparent background (MOSS-Image with its Alpha LoRA)
+  upscaler?: Upscaler; // what Upscale runs on pictures
 }
+/** SeedVR2 (the Upscale pack), or Kandinsky ImageSR 2.0 (the Upscale · Kandinsky pack: sharper detail, ×2 or ×4). */
+export type Upscaler = "seedvr2" | "kandinsky";
 /** Qwen-Image-2.1, or MOSS-Image with the Moss-Image-Edit LoRA (studio.ts mossEditGraph). */
 export type EditModel = "qwen" | "moss";
 /** MOSS-Image (OpenMOSS's SFT, best with text and layouts) or Kromoss (a fine-tune of its base, more natural people). */
@@ -65,7 +68,7 @@ export interface GenSettings {
 export type SettingsKey = keyof GenSettings;
 
 export const DEFAULTS: GenSettings = {
-  image: { aspect: "1:1", size: "standard", quality: "standard", count: 1, seed: null, lora: null, edits: "fast", moss: "sft", editModel: "qwen", transparent: "off" },
+  image: { aspect: "1:1", size: "standard", quality: "standard", count: 1, seed: null, lora: null, edits: "fast", moss: "sft", editModel: "qwen", transparent: "off", upscaler: "seedvr2" },
   video: { res: "768x512", seconds: 4, fps: 24, quality: "standard", seed: null, fromPicture: "wan", sage: "on" },
   animate: { res: "auto", seconds: 5, fps: 16, quality: "standard", seed: null },
   long: { size: 640, frames: 49, shots: 4, quality: "standard", seed: null, high: null, low: null },
@@ -225,6 +228,7 @@ function load(): GenSettings {
       edits: (v) => v === "fast" || v === "quality",
       moss: (v) => v === "sft" || v === "kromoss",
       editModel: (v) => v === "qwen" || v === "moss",
+      upscaler: (v) => v === "seedvr2" || v === "kandinsky",
       transparent: (v) => v === "off" || v === "on",
     }),
     video: sane(DEFAULTS.video, s.video, { quality: isQuality, seconds: (v) => v > 0, fps: (v) => v > 0, fromPicture: (v) => v === "wan" || v === "ltx", sage: (v) => v === "on" || v === "off" }),

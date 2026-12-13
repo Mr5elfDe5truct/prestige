@@ -42,7 +42,7 @@ export const COMFY = "http://127.0.0.1:8188";
 let imageMode: ImageMode = (() => {
   try {
     const v = localStorage.getItem("studio.imageModel");
-    return v === "fast" || v === "moss" ? v : "image";
+    return v === "fast" || v === "moss" || v === "ming" ? v : "image";
   } catch {
     return "image";
   }
@@ -359,10 +359,13 @@ export const animatePick = (): GenMode => (animateMode === "long" ? (workflows.l
 /** The reference-image workflow for the Image mode's model pick (Qwen-Image-2.1 or its turbo). */
 export const refImageMode = (): GenMode => (imageMode === "fast" ? (workflows.reffast ? "reffast" : "ref") : workflows.ref ? "ref" : "reffast");
 
-/** Image mode's model: Qwen-Image-2.1, its turbo, or MOSS-Image (text to image only, so a reference or an edit uses
- *  Qwen-Image whatever is picked). */
-type ImageMode = "image" | "fast" | "moss";
-const IMAGE_MODES: ImageMode[] = ["image", "fast", "moss"];
+/** Image mode's model: Qwen-Image-2.1, its turbo, MOSS-Image or Ming-Image (text to image only, so a reference or an
+ *  edit uses Qwen-Image whatever is picked). */
+type ImageMode = "image" | "fast" | "moss" | "ming";
+const IMAGE_MODES: ImageMode[] = ["image", "fast", "moss", "ming"];
+const isImageMode = (gm: GenMode): gm is ImageMode => (IMAGE_MODES as GenMode[]).includes(gm);
+/** Ming-Image's model file, in the Ming-Image pack's ming-image folder (packs.rs). */
+const MING_UNET = "ming-image\\ming_image_0.2_design_int8_convrot.safetensors";
 
 /** A video from a reference: Qwen-Image makes the first frame first, unless the reference itself is the first frame. */
 export const chained = (gm: GenMode) => gm === "refvideo" && refPrefs().frame === "scene";
@@ -488,7 +491,7 @@ export const buttonText = (gm: GenMode) =>
 /** Whether the model chip can switch: Qwen-Image-2.1 and its turbo, or one Wan 2.2 clip and a long SVI video. */
 export const canPick = (gm: GenMode) =>
   !!(
-    ((gm === "image" || gm === "fast" || gm === "moss") && IMAGE_MODES.filter((x) => workflows[x]).length > 1 && active.image !== ZIMAGE) ||
+    (isImageMode(gm) && IMAGE_MODES.filter((x) => workflows[x]).length > 1 && active.image !== ZIMAGE) ||
     ((gm === "ref" || gm === "reffast") && workflows.ref && workflows.reffast) ||
     ((gm === "animate" || gm === "long") && workflows.animate && workflows.long)
   );
@@ -516,7 +519,7 @@ export function promptHint(gm: GenMode) {
   const chain = chained(gm);
   return gm === "song"
       ? "Describe the style… e.g. dreamy indie pop, soft female vocals, warm guitars, summer night"
-      : gm === "image" || gm === "fast" || gm === "moss"
+      : isImageMode(gm)
       ? gm === "moss" && layoutBoxes().length
         ? "Describe the whole picture; the layout's boxes say what goes where…"
         : "Describe an image… e.g. a red and gold dragon coiled around a glowing GPU"
@@ -1420,6 +1423,10 @@ function releaseHeld(run: boolean) {
 
 /** Renders whose workflow has no Studio settings (and so no seed setting of their own). */
 const NO_SETTINGS: Family[] = ["talk", "select", "cutout", "vidcut", "upscale", "songedit", "foley", "person", "world", "swap"];
+/** What Upscale runs on a picture: Kandinsky ImageSR 2.0 when picked in the image settings, else SeedVR2. */
+export const pictureUpscaler = (): GenMode => (settings().image.upscaler === "kandinsky" && workflows.upkandinsky ? "upkandinsky" : "upimage");
+/** BiRefNet v2's general model, in the Select pack's birefnet-v2 folder (packs.rs). */
+const BIREFNET_V2 = "birefnet-v2\\birefnet_v2_dis5k_bf16.safetensors";
 
 /** The modes that render with Qwen-Image-2.1, so a face or style taught with Fizgig can join them. */
 export const QWEN_LORA_MODES: GenMode[] = ["image", "fast", "edit", "inpaint", "ref", "reffast"];
@@ -1497,6 +1504,11 @@ function prepare(gm: GenMode, prompt: string, src: Source | null, opts: QueueOpt
   if (m.family === "upscale") {
     graph["3"].inputs["resize_type.shorter_size"] = opts.upscale ?? 2160;
     graph[gm === "upvideo" ? "15" : "12"].inputs.filename_prefix = `${gm === "upvideo" ? "video/" : ""}upscaled-${opts.upscale === 1080 ? "1080p" : "4k"}`;
+    // Kandinsky: ×2 for 1080p, ×4 for 4K (then resized to the size), and its model files where the pack puts them.
+    if (gm === "upkandinsky") {
+      graph["4"].inputs.scale = (opts.upscale ?? 2160) > 1080 ? "x4" : "x2";
+      for (const k of ["model", "transformer_weights"]) graph["2"].inputs[k] = `${deps.root()}\\${graph["2"].inputs[k]}`;
+    }
   }
   // A cut-out of a selection: its mask in place of BiRefNet's.
   if (gm === "cutout" && opts.mask) {
@@ -1779,6 +1791,13 @@ async function submit(j: QJob) {
     if (SAGE_FAMILIES.includes(m.family) && settings().video.sage !== "off" && (await hasNode("WorkstationSageAttention"))) sageGraph(graph);
     if (graph["34"]?.class_type === "WorkstationRGBAVAELoader") await checkAlpha(graph);
     if (gm === "moss" && !(await comfyKnows("CLIPLoader", "type", "moss_image"))) throw new Error("MOSS-Image needs ComfyUI 0.42 or newer: update ComfyUI in Comfy Desktop");
+    if (gm === "upkandinsky" && !(await hasNode("KandinskyImageSRUpscale"))) throw new Error("ComfyUI doesn't have Kandinsky ImageSR: add the Upscale · Kandinsky pack, then restart the services");
+    if (gm === "ming" && !(await comfyKnows("UNETLoader", "unet_name", MING_UNET))) throw new Error("Ming-Image isn't installed: add the Ming-Image pack in Packs (it needs ComfyUI 0.48 or newer)");
+    // Remove background with BiRefNet v2 (cleaner edges, ComfyUI 0.48+) when the Select pack has it; else BiRefNet.
+    if (graph["6"]?.class_type === "LoadBackgroundRemovalModel" && (await comfyKnows("LoadBackgroundRemovalModel", "bg_removal_name", BIREFNET_V2))) {
+      graph["6"].inputs.bg_removal_name = BIREFNET_V2;
+      graph["7"].inputs.resolution = 1024;
+    }
     if (gm === "person" && !(await hasNode("MatAnyone2Run"))) throw new Error("ComfyUI doesn't have MatAnyone2: add the Video matting pack, then restart the services");
     if (gm === "swap") await checkSwap(graph);
     if (gm === "world" && !(await hasNode("HyNomasGenerateWorld"))) throw new Error("ComfyUI doesn't have the Hy-Nomas nodes: add the Explore a world pack, then restart the services");
