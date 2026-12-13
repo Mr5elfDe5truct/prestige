@@ -154,7 +154,7 @@ if (Has nvidia-smi) {
     if (-not $NoGpuCheck -and -not (AskYesNo "Continue anyway?" $false)) { exit 1 }
     $cudaMajor = 12
 }
-$cudaTag = if ($cudaMajor -ge 13) { "13.4" } else { "12.4" }      # llama.cpp build
+$cudaTag = if ($cudaMajor -ge 13) { "13.5" } else { "12.4" }      # llama.cpp build (step 6)
 $torchIndex = if ($cudaMajor -ge 13) { "cu130" } else { "cu128" }  # PyTorch build for ComfyUI
 
 # ---------- 2. where ----------
@@ -294,20 +294,47 @@ if ($gpus.Count -gt 1) {
 }
 
 # ---------- 6. llama.cpp ----------
-Step 6 "llama.cpp (CUDA $cudaTag build)"
+# Pinned to the tested build, each zip checked against its SHA-256 (the digests GitHub lists for the release). The
+# newest nightly isn't used: llama.cpp publishes several a day, all marked pre-release, and their CUDA versions move
+# (13.4 builds stopped and 13.5 replaced them, so searching for 13.4 found nothing). b12977 is release v1.1.1: it runs
+# Qwen4-35B-A3B and MiniCPM5, separate MTP drafts (model-draft) and per-model lora-scaled.
+$LlamaBuild = "b12977"
+$LlamaAssets = @{
+    "13.5" = @(
+        @{ Name = "llama-b12977-bin-win-cuda-13.5-x64.zip"; Sha = "9498ee96fc0f1864422d0d9cc82edb0d5e604e3dc1b4dc80560d356a5d623a6e" },
+        @{ Name = "cudart-llama-bin-win-cuda-13.5-x64.zip"; Sha = "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba" })
+    "12.4" = @(
+        @{ Name = "llama-b12977-bin-win-cuda-12.4-x64.zip"; Sha = "0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591" },
+        @{ Name = "cudart-llama-bin-win-cuda-12.4-x64.zip"; Sha = "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6" })
+}
+Step 6 "llama.cpp $LlamaBuild (CUDA $cudaTag build)"
 $llama = Join-Path $Root "bin\llama.cpp"
-if (Test-Path "$llama\llama-server.exe") { Skip "already installed" } else {
-    $rels = Invoke-RestMethod "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30" -Headers @{ "User-Agent" = "rg-installer" }
-    $rel = $rels | Where-Object { $_.assets.name -match "^llama-b\d+-bin-win-cuda-$([regex]::Escape($cudaTag))-x64\.zip$" } | Select-Object -First 1
-    if (-not $rel) { throw "Couldn't find a llama.cpp Windows CUDA $cudaTag build on GitHub." }
-    $tmp = Join-Path $env:TEMP "rg-llama"; New-Item -ItemType Directory -Force $tmp | Out-Null
-    foreach ($a in $rel.assets | Where-Object { $_.name -match "^(llama-b\d+|cudart-llama)-bin-win-cuda-$([regex]::Escape($cudaTag))-x64\.zip$" }) {
-        $zip = Join-Path $tmp $a.name
-        Download $a.browser_download_url $zip
-        Expand-Archive $zip -DestinationPath $llama -Force
+$have = if (Test-Path "$llama\llama-server.exe") { [regex]::Match((& "$llama\llama-server.exe" --version 2>&1 | Out-String), "build (\d+)").Groups[1].Value } else { "" }
+$running = @(Get-Process llama-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$llama\*" })
+if ($have -and [int]$have -ge [int]$LlamaBuild.TrimStart("b")) { Skip "already installed (build $have)" }
+elseif ($have -and $running) { Warn "llama.cpp build $have is running; stop the Workstation (stop-all.ps1) and run install.ps1 again to update it to $LlamaBuild" }
+elseif ($have -and -not (AskYesNo "llama.cpp is build $have. Update it to $LlamaBuild? (The old one is kept as bin\llama.cpp.b$have)" $true)) { Skip "kept build $have" }
+else {
+    $tmp = Join-Path $env:TEMP "rg-llama-$LlamaBuild"
+    $new = "$llama.new"
+    if (Test-Path $new) { Remove-Item $new -Recurse -Force }
+    foreach ($a in $LlamaAssets[$cudaTag]) {
+        $zip = Join-Path $tmp $a.Name
+        Download "https://github.com/ggml-org/llama.cpp/releases/download/$LlamaBuild/$($a.Name)" $zip
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $a.Sha) {
+            Remove-Item $zip -Force
+            throw "$($a.Name) didn't match its checksum, so it wasn't used. Run install.ps1 again to download it again."
+        }
+        Expand-Archive $zip -DestinationPath $new -Force
     }
-    if (-not (Test-Path "$llama\llama-server.exe")) { throw "llama.cpp didn't unpack as expected." }
-    Ok "llama.cpp $($rel.tag_name)"
+    if (-not (Test-Path "$new\llama-server.exe")) { throw "llama.cpp didn't unpack as expected." }
+    if ($have) {
+        $old = "$llama.b$have"
+        if (Test-Path $old) { Remove-Item $llama -Recurse -Force } else { Rename-Item $llama (Split-Path $old -Leaf) }
+    }
+    Rename-Item $new (Split-Path $llama -Leaf)
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Ok "llama.cpp $LlamaBuild$(if ($have) { " (was build $have, kept as bin\llama.cpp.b$have)" })"
 }
 
 # ---------- 7. Python environments ----------
