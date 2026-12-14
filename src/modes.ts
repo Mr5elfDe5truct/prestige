@@ -636,6 +636,15 @@ export const TURBO_UNET = "qwen-image\\qwen_image_2.1_turbo_int8_convrot.safeten
  * top of both: it is what their uncensored builds have merged in (their UC int8 file gave the same edit as the
  * official int8 with the LoRA). The Turbo samples Qwen's saved 8-step schedule: at the Viggle turbo's 4 simple steps
  * it came out dark with a garbled sign. Without the int8 files the GGUFs still run (qwenModels). */
+/** ChatR Labs' Uncensored Omni (Qwen-Image-2.1 with their adapter merged; Qwen Research License, non-commercial) and
+ *  its 8-step Turbo LoRA, in the Qwen-Image Omni pack's qwen-omni folders. Run as its makers do: the LoRA in bypass,
+ *  ModelSamplingFlux at 0.694/0.5, 8 steps of euler/simple at CFG 1. Measured against the Turbo + uncensored LoRA on
+ *  four photo prompts: as fast (22 s against 20 s), no better on everyday pictures (one worse hand, and once an adult
+ *  site's name printed on clothing), so it's a choice, not the default, and for Turbo pictures only. */
+export const QWEN_OMNI = {
+  unet: "qwen-omni\\qwen-image-2.1-step90000-INT8-ConvRot-comfy.safetensors",
+  turbo: "qwen-omni\\chatrlabs-omni-turbo-8step-fp32.safetensors",
+};
 export const QWEN_INT8 = {
   base: "qwen-image\\qwen_image_2.1_int8_convrot.safetensors",
   turbo: TURBO_UNET,

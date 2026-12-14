@@ -32,7 +32,7 @@ import { clearSelection, closeLightbox, initLightboxZoom, initSelectionBar, lbAs
 import { refresh, render } from "./cards";
 import { settingsForm } from "./settingsform";
 import { initRefSlot, renderRefSlot } from "./refslot";
-import { ACE_MODELS, ACE_PACK, apply, type Asset, CUT_STEPS, type Family, FOLEY_WINDOW, type GenMode, isVideo, KROMOSS, LIGHTNING, lightningOn, MANGA_MP, MANGA_PROMPT, type Mode, MODEL3D_STEPS, MODES, MP, type Override, plan, type Plan, QWEN_GGUF, QWEN_INT8, RESHOOT_LORAS, RESTORE, type RestoreKind, restorePrompt, settingsKey, shotPrompts, SONG_STEPS, songLength, type Source, stepsOf, SVI, SWAP, takenGB, TALK, TALK_STEPS, talkLabels, talkPlan, TURBO_SIGMAS, TURBO_UNET, UPSCALE_STEPS, type UpscaleSize, WORLD, ZIMAGE } from "./modes";
+import { ACE_MODELS, ACE_PACK, apply, type Asset, CUT_STEPS, type Family, FOLEY_WINDOW, type GenMode, isVideo, KROMOSS, LIGHTNING, lightningOn, MANGA_MP, MANGA_PROMPT, type Mode, MODEL3D_STEPS, MODES, MP, type Override, plan, type Plan, QWEN_GGUF, QWEN_INT8, QWEN_OMNI, RESHOOT_LORAS, RESTORE, type RestoreKind, restorePrompt, settingsKey, shotPrompts, SONG_STEPS, songLength, type Source, stepsOf, SVI, SWAP, takenGB, TALK, TALK_STEPS, talkLabels, talkPlan, TURBO_SIGMAS, TURBO_UNET, UPSCALE_STEPS, type UpscaleSize, WORLD, ZIMAGE } from "./modes";
 
 export const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 export const $$ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => Array.from(r.querySelectorAll(s)) as T[];
@@ -1721,10 +1721,23 @@ async function uploadAudio(audio: Blob): Promise<string> {
 
 /** Qwen-Image-2.1's int8 model as installed: the uncensored LoRA put between the model and everything that uses it,
  *  and the Turbo on its 8-step schedule. Without the int8 file, its GGUF in the GGUF loader (as before 0.57). */
-async function qwenModels(graph: any) {
+async function qwenModels(graph: any, gm: GenMode) {
   const name = graph["1"]?.class_type === "UNETLoader" ? (graph["1"].inputs.unet_name as string) : "";
   if (!QWEN_GGUF[name]) return;
   const models = await diffusionModels();
+  // Uncensored model: Omni, when picked, for new Turbo pictures, with its 8-step Turbo LoRA (the recipe that was
+  // compared). Quality pictures and edits keep base Qwen-Image + the LoRA: without its Turbo LoRA, Omni drifted from
+  // an ordinary prompt (an elderly gardener came out younger and in a skimpy top).
+  if (settings().image.uncensored === "omni" && gm === "fast" && name === QWEN_INT8.turbo) {
+    if (!models.includes(QWEN_OMNI.unet)) throw new Error("Qwen-Image Omni isn't installed: add the Qwen-Image Omni pack in Packs, or set Uncensored model back to LoRA in the image settings");
+    graph["1"].inputs.unet_name = QWEN_OMNI.unet;
+    for (const node of Object.values<any>(graph))
+      for (const [k, v] of Object.entries<any>(node.inputs ?? {})) if (Array.isArray(v) && v[0] === "1" && v[1] === 0) node.inputs[k] = ["qshift", 0];
+    graph.qturbo = { class_type: "LoraLoaderBypassModelOnly", inputs: { model: ["1", 0], lora_name: QWEN_OMNI.turbo, strength_model: 1 } };
+    graph.qshift = { class_type: "ModelSamplingFlux", inputs: { model: ["qturbo", 0], max_shift: 0.6935483870967742, base_shift: 0.5, width: 1024, height: 1024 } };
+    if (graph["6"]?.class_type === "KSampler") Object.assign(graph["6"].inputs, { steps: 8, cfg: 1, sampler_name: "euler", scheduler: "simple" });
+    return;
+  }
   if (models.length && !models.includes(name)) {
     graph["1"] = { class_type: "UnetLoaderGGUF", inputs: { unet_name: QWEN_GGUF[name] } };
     return;
@@ -1788,7 +1801,7 @@ async function submit(j: QJob) {
     const made = madeHere(src);
     if (m.family === "wan" || m.family === "svi") await applyWanModels(graph, [SVI.high, SVI.low], settings()[m.family === "svi" ? "long" : "animate"], m.family === "svi" ? SVI.fp16 : undefined, made);
     if (loraNode(graph, "30") || loraNode(graph, "35")) await checkLora(graph, gm);
-    await qwenModels(graph);
+    await qwenModels(graph, gm);
     if (graph.medit) await checkMossEdit(graph);
     if (SAGE_FAMILIES.includes(m.family) && settings().video.sage !== "off" && (await hasNode("WorkstationSageAttention"))) sageGraph(graph);
     if (graph["34"]?.class_type === "WorkstationRGBAVAELoader") await checkAlpha(graph);
