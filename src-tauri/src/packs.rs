@@ -200,6 +200,12 @@ pub fn catalog(ollama_gb: f64) -> Vec<Pack> {
             comfy_same("Comfy-Org/SeedVR2", "diffusion_models/seedvr2_3b_int8_convrot.safetensors"),
             comfy_same("Comfy-Org/SeedVR2", "vae/seedvr2_ema_vae_fp16.safetensors"),
         ], vram: 10.0, ram: 0.0, card: "comfyui" },
+        // ChatR Labs' Qwen-Image-2.1 Uncensored Omni (their adapter merged into Qwen-Image-2.1, int8 ConvRot) and its 8-step
+        // Turbo LoRA, picked in the image settings (Uncensored model). Qwen Research License: non-commercial use only.
+        Pack { id: "qwen-omni", title: "Qwen-Image Omni", text: "ChatR Labs' uncensored Qwen-Image-2.1 fine-tune (ComfyUI, int8) and its 8-step Turbo LoRA; pick it in the image settings (Uncensored model). Non-commercial licence".into(), gb: 7.9, items: vec![
+            comfy_sub("chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized", "qwen-image-2.1-step90000-INT8-ConvRot-comfy.safetensors", "diffusion_models", "qwen-omni"),
+            comfy_sub("chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1", "chatrlabs-omni-turbo-8step-fp32.safetensors", "loras", "qwen-omni"),
+        ], vram: 9.5, ram: 0.0, card: "comfyui" },
         // FLUX 3 Image Klein (Black Forest Labs; FLUX Kommunity License: free for non-commercial use, and commercially
         // under US$5M a year in revenue; outputs aren't restricted). Gated like Foley's LoRA: accept the licence on its
         // Hugging Face page once, then Packs downloads it with the token. Comfy-Org's int8, ComfyUI 0.48+.

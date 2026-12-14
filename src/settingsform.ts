@@ -122,6 +122,14 @@ export function settingsFields(gm: GenMode, src: Source | null = srcAsset): Fiel
       settings().image.editModel ?? "qwen",
       "For edits, Paint to change and Reference. MOSS-Image Fast is 8 steps, Quality 30; it needs the moss pack",
     );
+  if (gm === "fast")
+    field(
+      "Uncensored model",
+      "uncensored",
+      [["lora", "Qwen-Image-2.1 + uncensored LoRA"], ["omni", "Qwen-Image Omni · ChatR Labs' fine-tune"]],
+      settings().image.uncensored ?? "lora",
+      "For new Qwen-Image Turbo pictures; Quality pictures and edits keep the LoRA. Omni follows adult prompts a little better but isn't better on everyday pictures, and can add adult touches you didn't ask for. It needs the Qwen-Image Omni pack (non-commercial licence)",
+    );
   if (m.family === "image" && workflows.upkandinsky)
     field(
       "Upscale pictures with",
